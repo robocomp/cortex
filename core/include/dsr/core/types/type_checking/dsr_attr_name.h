@@ -261,6 +261,7 @@ REGISTER_TYPE(obj_depth_m, float, false)
 // reading. It is NOT a synonym for zero: an object whose agent has never published a belief is not
 // an object believed absent.
 REGISTER_TYPE(obj_exist_prob, float, false)   // [0,1]
+REGISTER_TYPE(obj_permanence_prob, float, false)   // [0,1] ltom: P(still where it was left), the Beta mean (LTOM spec §13, 2026-11-21)
 REGISTER_TYPE(obj_interaction_angle, float, false)
 REGISTER_TYPE(obj_interaction_space, float, false)
 REGISTER_TYPE(obj_interaction_shape, std::reference_wrapper<const std::string>, false)
@@ -1378,6 +1379,8 @@ REGISTER_TYPE(question_again,       bool,                                       
 REGISTER_TYPE(question_stamp,       std::uint64_t,                                     false)  // ms when opened; the answer claim echoes it
 REGISTER_TYPE(belief_yes,           int,                                               false)
 REGISTER_TYPE(belief_no,            int,                                               false)
+REGISTER_TYPE(belief_p_yes,         float,                                             false)  // fractional count of yes (a reading is a probability; negation spec 2026-11-16)
+REGISTER_TYPE(belief_p_no,          float,                                             false)  // fractional count of no
 REGISTER_TYPE(belief_evidence,      std::string,                                       false)  // one line per record: "YYYY-MM-DD HH:MM | yes|no | <words> | <object>"
 
 #endif //DSR_ATTR_NAME_H

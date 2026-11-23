@@ -771,6 +771,18 @@ void CRDTSyncEngine::join_delta_node(MvregNodeMsg&& mvreg)
                             incoming_edge_cache.emplace_back(from, type);
                         });
                     }
+                    // A deleted node has no incoming edges, here as on the deleter (delete_node_raw). Edges live in their
+                    // SOURCE node's fano, so drop them there. Relying on the deleter's edge-reset deltas alone leaked them:
+                    // DSRGraph::delete_node publishes the node delete first, and a reset arriving after it finds its 'to'
+                    // node deleted and is discarded (join_delta_edge). 2026-11-23: 2,397 such edges on Shadow/mind/cameras
+                    // of a three-day graph host, which every transform walk then copied.
+                    for (const auto& [from, type] : incoming_edge_cache) {
+                        if (auto fit = nodes_.find(from); fit != nodes_.end() and not fit->second.empty()) {
+                            if (fit->second.read_reg().fano.erase({id, type}) > 0) {
+                                host_.update_maps_edge_delete(from, id, type);
+                            }
+                        }
+                    }
                     host_.update_maps_node_delete(
                         id,
                         maybe_deleted_node.has_value() ? std::optional<std::string_view>{maybe_deleted_node->type} : std::nullopt,
@@ -912,6 +924,13 @@ void CRDTSyncEngine::join_delta_edge(MvregEdgeMsg&& mvreg)
                 }
             } else {
                 if (d_empty) {
+                    // A reset whose 'to' node is already deleted: the edge must still leave its source node's fano
+                    // (an incoming edge the host's to-index did not know about would otherwise stay for ever).
+                    if (cfrom and dto) {
+                        if (nodes_.at(from).read_reg().fano.erase({to, type}) > 0) {
+                            host_.update_maps_edge_delete(from, to, type);
+                        }
+                    }
                     delete_unprocessed_deltas();
                     joined = true;
                 }

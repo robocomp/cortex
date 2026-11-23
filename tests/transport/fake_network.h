@@ -1,4 +1,7 @@
 #pragma once
+#include <functional>
+#include <map>
+#include <set>
 
 #include "dsr/api/dsr_crdt_sync_engine.h"
 #include "dsr/api/dsr_lww_sync_engine.h"
@@ -41,10 +44,35 @@ struct FakeSyncHost final : DSR::SyncEngineHost
     DSR::SyncMode local_sync_mode() const override { return mode; }
     bool is_copy_graph() const override { return false; }
 
-    void update_maps_node_insert(uint64_t, std::string_view, std::string_view, const EdgeKeyList&) override {}
-    void update_maps_node_delete(uint64_t, std::optional<std::string_view>, const EdgeKeyList&) override {}
-    void update_maps_edge_insert(uint64_t, uint64_t, const std::string&) override {}
-    void update_maps_edge_delete(uint64_t, uint64_t, const std::string&) override {}
+    // The two host caches the engines consult while syncing (DSRGraph::deleted / DSRGraph::to_edges), mirrored from
+    // dsr_api.h update_maps_*_impl so a test sees the same incoming-edge and deleted-node answers as a real graph.
+    std::set<uint64_t> deleted;
+    std::map<uint64_t, std::set<std::pair<uint64_t, std::string>>> to_edges;
+
+    void update_maps_node_insert(uint64_t id, std::string_view, std::string_view, const EdgeKeyList& out) override
+    {
+        deleted.erase(id);
+        for (const auto& [to, type] : out) to_edges[to].insert({id, type});
+    }
+    void update_maps_node_delete(uint64_t id, std::optional<std::string_view> type, const EdgeKeyList& out) override
+    {
+        deleted.insert(id);
+        to_edges.erase(id);
+        if (type.has_value())
+            for (const auto& [to, t] : out)
+                if (auto it = to_edges.find(to); it != to_edges.end()) { it->second.erase({id, t}); if (it->second.empty()) to_edges.erase(it); }
+    }
+    void update_maps_edge_insert(uint64_t from, uint64_t to, const std::string& type) override { to_edges[to].insert({from, type}); }
+    void update_maps_edge_delete(uint64_t from, uint64_t to, const std::string& type) override
+    {
+        if (auto it = to_edges.find(to); it != to_edges.end()) { it->second.erase({from, type}); if (it->second.empty()) to_edges.erase(it); }
+    }
+    bool is_node_deleted(uint64_t id) const override { return deleted.contains(id); }
+    void for_each_incoming_edge(uint64_t to, std::function<void(uint64_t, const std::string&)> visitor) const override
+    {
+        if (auto it = to_edges.find(to); it != to_edges.end())
+            for (const auto& [from, type] : it->second) visitor(from, type);
+    }
 
     void on_remote_edge_updated(uint64_t from, uint64_t to, const std::string& type, uint32_t agent_id) override
     {

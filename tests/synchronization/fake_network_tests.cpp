@@ -1187,3 +1187,80 @@ TEST_CASE("FakeNetwork: CRDT chained out-of-order edge attr then edge then nodes
     REQUIRE(edge->attrs().contains("weight"));
     REQUIRE(edge->attrs().at("weight").dec() == 42);
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Remote delete of an edge's TARGET (2026-11-23, active_inference fleet: the persistent graph host's Shadow and mind nodes
+// held 2,397 edges into nodes deleted over three days; every owner-deleted door, room, agent and intention left one).
+// The deleter publishes the node delete FIRST and the reset of each incoming edge after it (DSRGraph::delete_node).
+// A peer that applies the node delete must not keep the incoming edge in the source node's fano, whatever order the
+// edge reset then arrives in, and whether or not it arrives at all.
+// ──────────────────────────────────────────────────────────────────────────────
+
+namespace {
+struct DeletedTargetFixture
+{
+    FakeNetwork net;
+    FakeAgent* A{};
+    FakeAgent* B{};
+    static constexpr uint64_t kShadow = 200, kDoor = 7001;
+    const std::string RT{RT_edge_type::attr_name};
+
+    explicit DeletedTargetFixture(SyncMode mode)
+    {
+        A = &net.add_agent(1, mode);   // the host of Shadow (robot_concept)
+        B = &net.add_agent(2, mode);   // the owner of the door (door_concept)
+        net.post(1, A->insert_node(make_robot(kShadow, 1, "Shadow")));
+        net.deliver_all();
+        net.post(2, B->insert_node(make_robot(kDoor, 2, "door_1")));
+        auto edge = Edge::create<RT_edge_type>(kShadow, kDoor);
+        edge.agent_id(2);
+        net.post(2, B->insert_edge(std::move(edge)));
+        net.deliver_all();
+        REQUIRE(A->get_edge(kShadow, kDoor, RT).has_value());
+    }
+    bool a_shadow_points_at_door() const
+    {
+        const auto shadow = A->get_node(kShadow);
+        REQUIRE(shadow.has_value());
+        return shadow->fano().contains({kDoor, RT}) or A->get_edge(kShadow, kDoor, RT).has_value();
+    }
+};
+}   // namespace
+
+TEST_CASE("FakeNetwork: CRDT remote delete of an edge's target, node delete first, leaves no edge in the source",
+          "[FAKE_NET][CRDT][EDGE][DELETE]")
+{
+    DeletedTargetFixture f(SyncMode::CRDT);
+    auto del = f.B->delete_node(f.kDoor);
+    REQUIRE(del.applied);
+    REQUIRE_FALSE(del.edge_deltas.empty());           // the deleter does publish the reset of Shadow -> door
+    f.net.post(2, del);                               // node delete queued before the edge reset, as DSRGraph sends them
+    f.net.deliver_all();
+    REQUIRE_FALSE(f.A->get_node(f.kDoor).has_value());
+    REQUIRE_FALSE(f.a_shadow_points_at_door());
+}
+
+TEST_CASE("FakeNetwork: CRDT remote delete of an edge's target, edge reset lost, leaves no edge in the source",
+          "[FAKE_NET][CRDT][EDGE][DELETE]")
+{
+    DeletedTargetFixture f(SyncMode::CRDT);
+    auto del = f.B->delete_node(f.kDoor);
+    REQUIRE(del.applied);
+    f.net.post(2, del);
+    f.net.deliver_next(1);                            // the node delete only
+    f.net.drop_next(f.net.pending());                 // the edge reset never arrives
+    REQUIRE_FALSE(f.a_shadow_points_at_door());
+}
+
+TEST_CASE("FakeNetwork: CRDT remote delete of an edge's target, edge reset first, leaves no edge in the source",
+          "[FAKE_NET][CRDT][EDGE][DELETE]")
+{
+    DeletedTargetFixture f(SyncMode::CRDT);
+    auto del = f.B->delete_node(f.kDoor);
+    REQUIRE(del.applied);
+    REQUIRE(del.node_delta.has_value());
+    for (const auto& ed : del.edge_deltas) f.net.post_raw(2, ed);
+    f.net.post_raw(2, *del.node_delta);
+    f.net.deliver_all();
+    REQUIRE_FALSE(f.a_shadow_points_at_door());
+}
