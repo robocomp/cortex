@@ -115,6 +115,10 @@ REGISTER_TYPE_DEPRECATED(depth, int, false, "Use depth_m_att instead; legacy dep
 REGISTER_TYPE(width_m, float, false)  //meters
 REGISTER_TYPE(height_m, float, false)
 REGISTER_TYPE(depth_m, float, false)
+// Per-axis 1-sigma of an object's published box extents, metres, ordered {width_m, depth_m, height_m} (the posterior
+// marginal std of the extents the producer publishes). Written by the countable concept agents; read by neighbour
+// beliefs as the foreign-box size std (active_inference shared-engine Task S1).
+REGISTER_TYPE(size_std_m, std::vector<float>, false)
 REGISTER_TYPE(mass, int, false)
 REGISTER_TYPE(scalex, int, false)
 REGISTER_TYPE(scaley, int, false)
