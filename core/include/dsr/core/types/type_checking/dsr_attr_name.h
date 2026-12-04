@@ -497,6 +497,12 @@ REGISTER_TYPE(ultrasound_y_pos, std::reference_wrapper<const std::vector<float>>
  * */
 REGISTER_TYPE(delimiting_polygon_x, std::reference_wrapper<const std::vector<float>>, false);
 REGISTER_TYPE(delimiting_polygon_y, std::reference_wrapper<const std::vector<float>>, false);
+// PER-EDGE uncertainty of delimiting_polygon_x/y, 3 floats per edge, in polygon edge order
+// (edge i joins vertex i to vertex (i+1) mod N, so the vector has 3·N entries):
+//   [σ_off², cov(off, φ), σ_φ²]  — offset in m² along the edge's normal, cross term in m·rad, direction in rad²,
+// expressed at the edge's MIDPOINT (so offset and direction are as decorrelated as the data allow).
+// A reader that finds it absent, or with size ≠ 3·N, must fall back to its own default.
+REGISTER_TYPE(delimiting_polygon_cov, std::reference_wrapper<const std::vector<float>>, false);
 REGISTER_TYPE(room_height, float, false);
 /* The ceiling height's own uncertainty, metres, beside the value it qualifies. Written by
  * room_concept from the LiDAR's ceiling plane; it is the PLANE'S SPREAD and not a standard error,
